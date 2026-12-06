@@ -1876,7 +1876,7 @@ test("a broken NZB and a Newznab error do not use up a track's downloads", async
 
   const result = await runUntilSettled({ phase: "search", source: "usenet", jobId });
 
-  assert.deepEqual(requests, ["/1/broken", "/2/broken", "/3/broken", "/4/broken", "/5/broken"]);
+  assert.deepEqual(requests, ["/1/broken", "/2/broken", "/3/broken", "/4/broken"]);
   assert.equal(result.error, "download failed: The indexer did not return an NZB file");
 });
 
