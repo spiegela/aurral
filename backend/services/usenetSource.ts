@@ -31,7 +31,7 @@ import { releaseIdentity } from "./tidarrClient.ts";
 import { isUsenetClientKey, type NzbSourceId } from "./usenetClientCommon.ts";
 
 const MIN_CANDIDATES = 2;
-const MAX_CANDIDATES = 5;
+const MAX_CANDIDATES = 4;
 const MANUAL_RESULTS = 100;
 const SKIPPED_FOLDERS = new Set(["__macosx", ".sync", ".ds_store"]);
 

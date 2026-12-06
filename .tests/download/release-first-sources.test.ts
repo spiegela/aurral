@@ -1541,7 +1541,7 @@ test("cancelling only the leading track of a queued album attempt gives the rest
   );
 });
 
-test("an album step that fails on every retry starts again after fresh work, and searches for each track after the third time", async (t) => {
+test("an album step that fails on every retry starts again after fresh work, and searches for each track after the second time", async (t) => {
   useSources({
     nzbget: { enabled: true, url: "http://127.0.0.1:9" },
     prowlarr: { enabled: true, url: "http://127.0.0.1:9", apiKey: "key" },
@@ -1574,7 +1574,7 @@ test("an album step that fails on every retry starts again after fresh work, and
     return failPipelineJob(finalizing, "connect ECONNREFUSED");
   };
 
-  for (const attempt of [1, 2]) {
+  for (const attempt of [1]) {
     assert.equal(await failAttempt(attempt), null);
     for (const id of ids) {
       const job = trackedJob(downloadTracker, id);
@@ -1601,11 +1601,11 @@ test("an album step that fails on every retry starts again after fresh work, and
     );
     assert.deepEqual(queuedFor(ids), []);
   }
-  const trackSearch = await failAttempt(3);
+  const trackSearch = await failAttempt(2);
   assert.ok(trackSearch != null);
   assert.deepEqual(
     removedQueue.mock.calls.map((call) => call[0]),
-    ["nzb-1", "nzb-2", "nzb-3"],
+    ["nzb-1", "nzb-2"],
   );
   assert.deepEqual(
     [trackSearch.jobId, trackSearch.albumGrab, trackSearch.phase],

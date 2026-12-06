@@ -440,7 +440,7 @@ async function failPipelineStep(failed: PipelinePayload, message: string) {
 
 const ALBUM_GRAB_ENDED_REASON = "The album download ended before this track was imported";
 const ALBUM_GRAB_FAILED_REASON = "The album download failed and will start again";
-const MAX_FAILED_ALBUM_ATTEMPTS = 3;
+const MAX_FAILED_ALBUM_ATTEMPTS = 2;
 const NO_ALBUM_SOURCE_REASON = "No album download source is enabled; searching for the track";
 const UPGRADE_WAIT_SECONDS = 60;
 const MAX_WORKER_EXITS = 2;
