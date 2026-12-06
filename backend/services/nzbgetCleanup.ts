@@ -36,16 +36,16 @@ export async function removeNzbgetDownloadFolder(
   };
   const target = toLocal(historyItem?.DestDir);
   if (!target) throw new Error("NZBGet download folder is missing or unmapped");
+  const targets = [target];
   if (String(historyItem?.FinalDir || "").trim() && toLocal(historyItem!.FinalDir) !== target) {
-    throw new Error("A post-processing script moved the NZBGet download");
+    // A failed unpack leaves "<InterDir>/<name>.#<id>" and NZBGet moves its
+    // files to "<completed>/<name>". Any other FinalDir is a script's.
+    const finalDir = toLocal(historyItem!.FinalDir);
+    if (!finalDir || path.basename(finalDir) !== path.basename(target).replace(/\.#\d+$/, "")) {
+      throw new Error("A post-processing script moved the NZBGet download");
+    }
+    targets.push(finalDir);
   }
-
-  const stat = await fs.lstat(target).catch((error: unknown) => {
-    if (asAppError(error)?.code === "ENOENT") return null;
-    throw error;
-  });
-  if (!stat) return;
-  if (!stat.isDirectory()) throw new Error("NZBGet download folder is not a directory");
 
   const roots = [directories.completedPath, directories.categoryDestDir, directories.destDir]
     .map(toLocal)
@@ -61,22 +61,33 @@ export async function removeNzbgetDownloadFolder(
       .filter((dir): dir is string => Boolean(dir))
       .map(realpathOr),
   );
-  const realTarget = path.join(await fs.realpath(path.dirname(target)), path.basename(target));
-  if (!parents.includes(path.dirname(realTarget)) || parents.includes(realTarget)) {
-    throw new Error("NZBGet download folder is not inside NZBGet's download folders");
-  }
+  const libraries = await Promise.all(
+    [resolveDownloadRoot(), ...readOnlyFolderPaths()].map((root) => realpathOr(path.resolve(root))),
+  );
 
-  const libraries = [resolveDownloadRoot(), ...readOnlyFolderPaths()];
-  for (const library of await Promise.all(
-    libraries.map((root) => realpathOr(path.resolve(root))),
-  )) {
-    if (
-      library === realTarget ||
-      isPathInsideRoot(library, realTarget) ||
-      isPathInsideRoot(realTarget, library)
-    ) {
-      throw new Error("NZBGet download folder overlaps a music library");
+  // Every folder passes the checks before any is removed.
+  const removable: string[] = [];
+  for (const folder of targets) {
+    const stat = await fs.lstat(folder).catch((error: unknown) => {
+      if (asAppError(error)?.code === "ENOENT") return null;
+      throw error;
+    });
+    if (!stat) continue;
+    if (!stat.isDirectory()) throw new Error("NZBGet download folder is not a directory");
+    const realTarget = path.join(await fs.realpath(path.dirname(folder)), path.basename(folder));
+    if (!parents.includes(path.dirname(realTarget)) || parents.includes(realTarget)) {
+      throw new Error("NZBGet download folder is not inside NZBGet's download folders");
     }
+    for (const library of libraries) {
+      if (
+        library === realTarget ||
+        isPathInsideRoot(library, realTarget) ||
+        isPathInsideRoot(realTarget, library)
+      ) {
+        throw new Error("NZBGet download folder overlaps a music library");
+      }
+    }
+    removable.push(realTarget);
   }
-  await fs.rm(realTarget, { recursive: true, force: true });
+  for (const folder of removable) await fs.rm(folder, { recursive: true, force: true });
 }

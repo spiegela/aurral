@@ -389,10 +389,13 @@ export class NzbgetClient {
     const id = normalizeInteger(item.NZBID ?? item.ID, null);
     const isOther = (entry: NzbgetHistoryItem) =>
       normalizeInteger(entry?.NZBID ?? entry?.ID, null) !== id;
+    // A failed unpack's FinalDir can be another download's DestDir.
+    const folders = (entry: NzbgetHistoryItem) => [entry.DestDir, entry.FinalDir].filter(Boolean);
+    const own = folders(item);
     const [queue, history] = await Promise.all([this.listGroups(), this.history(false)]);
     return (
       queue.some((entry) => isOther(entry) && entry.NZBName === item.NZBName) ||
-      history.some((entry) => isOther(entry) && entry.DestDir === item.DestDir)
+      history.some((entry) => isOther(entry) && folders(entry).some((dir) => own.includes(dir)))
     );
   }
 

@@ -164,6 +164,65 @@ test("leaves a download that a post-processing script moved", async () => {
   }
 });
 
+test("a failed unpack is removed from the intermediate folder and from where NZBGet moved it", async () => {
+  const inter = path.join(state.baseDir, `inter-${sequence}`);
+  const sibling = path.join(root, "aurral", "other");
+  await fs.mkdir(path.join(inter, "release.#42"), { recursive: true });
+  await fs.mkdir(sibling);
+  await fs.writeFile(path.join(folder(), "release.part01.rar"), "unpack failed");
+  await remove(
+    { DestDir: path.join(inter, "release.#42"), FinalDir: folder() },
+    { destDir: root, interDir: inter },
+  );
+  assert.equal(await exists(path.join(inter, "release.#42")), false);
+  assert.equal(await exists(folder()), false);
+  assert.equal(await exists(sibling), true);
+});
+
+test("a failed unpack moved outside NZBGet's folders, or into a library, is left alone", async () => {
+  const inter = path.join(state.baseDir, `inter-${sequence}`);
+  const outside = path.join(state.baseDir, `outside-${sequence}`, "release");
+  await fs.mkdir(path.join(inter, "release.#42"), { recursive: true });
+  await fs.mkdir(outside, { recursive: true });
+  const failed = (FinalDir: string) =>
+    remove(
+      { DestDir: path.join(inter, "release.#42"), FinalDir },
+      { destDir: root, interDir: inter },
+    );
+  await assert.rejects(failed(outside), /not inside NZBGet/);
+  dbOps.updateSettings({ ...dbOps.getSettings(), downloadFolderPath: folder() });
+  await assert.rejects(failed(folder()), /music library/);
+  dbOps.updateSettings({ ...dbOps.getSettings(), downloadFolderPath: null });
+  for (const kept of [outside, folder(), path.join(inter, "release.#42")])
+    assert.equal(await exists(kept), true);
+});
+
+test("a failed unpack keeps the folder another download finished into", async () => {
+  const client = new NzbgetClient({ url: "http://127.0.0.1:9", completedPath: root });
+  const failed = {
+    NZBID: 43,
+    NZBName: "release",
+    DestDir: "/inter/release.#43",
+    FinalDir: folder(),
+  };
+  vi.spyOn(client, "listGroups").mockImplementation(async () => []);
+  vi.spyOn(client, "history").mockImplementation(async () => [
+    { NZBID: 42, NZBName: "release", DestDir: folder() },
+    failed,
+  ]);
+  vi.spyOn(client, "getDownloadDirectories").mockImplementation(async () => ({
+    categoryDestDir: "",
+    destDir: "",
+    interDir: "",
+    mainDir: "",
+    completedPath: root,
+  }));
+  const edit = vi.spyOn(client, "editItem").mockImplementation(async () => true);
+  await client.deleteHistoryItem(43, { deleteFiles: true, historyItem: failed });
+  assert.deepEqual(edit.mock.calls, [["HistoryFinalDelete", 43]]);
+  assert.equal(await exists(folder()), true);
+});
+
 test("refuses symlinks", async () => {
   const outside = path.join(state.baseDir, `outside-${sequence}`);
   await fs.mkdir(path.join(outside, "release"), { recursive: true });
