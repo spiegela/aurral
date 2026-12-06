@@ -562,7 +562,7 @@ test("NZBGet client uses JSON-RPC append signature and exposes completed paths",
     assert.equal(Buffer.from(appendCall.params[1], "base64").toString(), "<nzb></nzb>");
     assert.equal(appendCall.params[2], "aurral");
     assert.equal(appendCall.params[3], 0);
-    assert.equal(appendCall.params[8], "FORCE");
+    assert.equal(appendCall.params[8], "SCORE");
 
     assert.deepEqual(await nzbgetClient.getQueueItem(42), {
       NZBID: 42,
@@ -839,6 +839,51 @@ test("Tidarr searches Tidal, hands over its NZB, and warns when it is not signed
   } finally {
     await server.close();
   }
+});
+
+test("every download of a release gives NZBGet the same duplicate key", async () => {
+  dbOps.updateSettings({ integrations: { nzbget: { enabled: true, url: "http://nzbget.local" } } });
+  vi.spyOn(prowlarrClient, "downloadNzb").mockImplementation(async () => Buffer.from("<nzb/>"));
+  const append = vi
+    .spyOn(nzbgetClient, "appendNzb")
+    .mockImplementation(async () => ({ nzbId: 7, nzbName: "release.nzb" }));
+  const album = {
+    artist: "Daft Punk",
+    title: "Discovery",
+    releaseMbid: null,
+    releaseGroupMbid: null,
+    tracks: [],
+  };
+  const result = (guid: string) => ({
+    id: guid,
+    title: "Discovery",
+    artist: "Daft Punk",
+    trackCount: null,
+    data: {
+      guid,
+      title: "Daft Punk - Discovery FLAC",
+      downloadUrl: "http://prowlarr.local/1/download",
+      indexerId: null,
+      indexer: null,
+      score: 0,
+    },
+  });
+  const { signal } = new AbortController();
+  for (const [guid, directory] of [
+    ["https://indexer/details/ABC", "/staging/job-1"],
+    ["https://indexer/details/ABC", "/staging/job-2"],
+    ["https://indexer/details/XYZ", "/staging/job-1"],
+  ] as const)
+    await usenetSource.albums.download({ result: result(guid), album, directory, signal });
+
+  assert.deepEqual(
+    append.mock.calls.map(([input]) => input.dupeKey),
+    [
+      "aurral-https://indexer/details/abc",
+      "aurral-https://indexer/details/abc",
+      "aurral-https://indexer/details/xyz",
+    ],
+  );
 });
 
 test("an indexer's download client takes its releases, and other indexers keep the automatic one", async () => {

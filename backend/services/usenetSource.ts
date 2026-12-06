@@ -241,7 +241,7 @@ function nzbSource(id: NzbSourceId) {
           albumResult(release, null, album.artist || track.artistName, 0),
         );
       },
-      async download({ result, directory }) {
+      async download({ result }) {
         const parsed = v.safeParse(releaseData, result.data);
         if (!parsed.success) throw new DownloadSourceError("No Usenet release URL available");
         const release = parsed.output;
@@ -258,7 +258,8 @@ function nzbSource(id: NzbSourceId) {
           const { nzbId } = await client.appendNzb({
             name: release.title,
             content: nzb,
-            dupeKey: `aurral-${path.basename(directory)}`,
+            // One key per release, so NZBGet recognises a release it already has.
+            dupeKey: `aurral-${releaseIdentity(release.guid) || release.title.toLowerCase()}`,
             dupeScore: release.score ?? 0,
           });
           return { pending: `${client.key}:${nzbId}` };

@@ -250,7 +250,7 @@ export class NzbgetClient {
       false,
       String(options.dupeKey || ""),
       normalizeInteger(options.dupeScore ?? 0, 0),
-      String(options.dupeMode || "FORCE"),
+      String(options.dupeMode || "SCORE"),
       options.autoCategory === true,
       Array.isArray(options.ppParameters) ? options.ppParameters : [],
     ]);
