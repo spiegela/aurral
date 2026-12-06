@@ -270,7 +270,7 @@ export class NzbgetClient {
     addToTop = false,
     dupeKey = "",
     dupeScore = 0,
-    dupeMode = "FORCE",
+    dupeMode = "SCORE",
     autoCategory = false,
     ppParameters = [],
   }: {
@@ -296,7 +296,7 @@ export class NzbgetClient {
       false,
       String(dupeKey || ""),
       normalizeInteger(dupeScore, 0),
-      String(dupeMode || "FORCE"),
+      String(dupeMode || "SCORE"),
       autoCategory === true,
       Array.isArray(ppParameters) ? ppParameters : [],
     ]);
