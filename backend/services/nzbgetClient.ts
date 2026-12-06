@@ -103,6 +103,7 @@ interface NzbgetConfigEntry {
 interface NzbgetQueueItem {
   NZBID?: number;
   NZBName?: string;
+  DupeKey?: string;
 }
 
 interface NzbgetHistoryItem extends NzbgetQueueItem {
@@ -111,6 +112,7 @@ interface NzbgetHistoryItem extends NzbgetQueueItem {
   FinalDir?: string | null;
   Status?: string | null;
   Category?: string | null;
+  HistoryTime?: number;
 }
 
 interface NzbgetConnection {
@@ -287,6 +289,8 @@ export class NzbgetClient {
     const settings = this._getSettings();
     if (!content?.length) throw new Error("NZBGet append requires an NZB file");
     const nzbName = `${sanitizeNzbName(name)}.nzb`;
+    const key = String(dupeKey || "");
+    const sentAt = Math.floor(Date.now() / 1000);
     const result = await this.rpc("append", [
       nzbName,
       Buffer.from(content).toString("base64"),
@@ -294,12 +298,18 @@ export class NzbgetClient {
       0,
       addToTop === true,
       false,
-      String(dupeKey || ""),
+      key,
       normalizeInteger(dupeScore, 0),
       String(dupeMode || "SCORE"),
       autoCategory === true,
       Array.isArray(ppParameters) ? ppParameters : [],
-    ]);
+    ]).catch(async (error: unknown) => {
+      // A busy NZBGet can queue the NZB and still miss the reply, so a retry
+      // would download it twice. The release's key finds what it queued.
+      const sent = key ? await this.findAppended(key, sentAt).catch(() => null) : null;
+      if (sent == null) throw error;
+      return sent;
+    });
     const nzbId = normalizeInteger(result, 0);
     if (nzbId <= 0) {
       throw new Error("NZBGet rejected the NZB");
@@ -308,6 +318,15 @@ export class NzbgetClient {
       nzbId,
       nzbName,
     };
+  }
+
+  // A queued download with this key, or one that reached the history since.
+  async findAppended(dupeKey: string, since: number) {
+    const [queue, history] = await Promise.all([this.listGroups(), this.history(false)]);
+    const item =
+      queue.find((entry) => entry.DupeKey === dupeKey) ??
+      history.find((entry) => entry.DupeKey === dupeKey && Number(entry.HistoryTime) >= since);
+    return normalizeInteger(item?.NZBID, null);
   }
 
   async getQueueItem(nzbId: NzbId) {

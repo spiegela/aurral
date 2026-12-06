@@ -400,6 +400,33 @@ test("Usenet sends Prowlarr a music search where supported, then cleaned text", 
   }
 });
 
+test("an NZBGet append that fails counts as sent when NZBGet queued the release anyway", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  let queue: { NZBID: number; DupeKey: string }[] = [];
+  let history: { NZBID: number; DupeKey: string; HistoryTime: number }[] = [];
+  const rpc = vi.spyOn(nzbgetClient, "rpc").mockImplementation(async (method: string) => {
+    if (method === "append") throw new Error("Request to nzbget timed out");
+    return method === "listgroups" ? queue : history;
+  });
+  const append = () =>
+    nzbgetClient.appendNzb({ name: "Album", content: Buffer.from("<nzb/>"), dupeKey: "aurral-r1" });
+
+  queue = [
+    { NZBID: 5, DupeKey: "aurral-other" },
+    { NZBID: 6, DupeKey: "aurral-r1" },
+  ];
+  assert.deepEqual(await append(), { nzbId: 6, nzbName: "Album.nzb" });
+
+  queue = [];
+  history = [{ NZBID: 7, DupeKey: "aurral-r1", HistoryTime: now + 1 }];
+  assert.deepEqual(await append(), { nzbId: 7, nzbName: "Album.nzb" });
+
+  // An earlier download of the same release is not this one.
+  history = [{ NZBID: 8, DupeKey: "aurral-r1", HistoryTime: now - 3600 }];
+  await assert.rejects(append(), /timed out/);
+  assert.equal(rpc.mock.calls.filter(([method]) => method === "append").length, 3);
+});
+
 test("NZBGet client uses JSON-RPC append signature and exposes completed paths", async () => {
   const calls: { method: string; params: [string, string, ...unknown[]] }[] = [];
   const server = await createMockHttpServer((req, res) => {
