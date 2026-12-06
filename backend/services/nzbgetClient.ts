@@ -74,6 +74,10 @@ interface NzbgetConnection {
   directories?: NzbgetDirectories;
 }
 
+// NZBGet answers an append only once it has parsed and saved the NZB, which
+// takes minutes while it repairs or unpacks on the same disk.
+const APPEND_TIMEOUT_MS = 180_000;
+
 let connectionCache: {
   checkedAt: number;
   result: NzbgetConnection | null;
@@ -160,7 +164,7 @@ export class NzbgetClient {
     };
   }
 
-  async rpc(method: string, params: unknown[] = []): Promise<unknown> {
+  async rpc(method: string, params: unknown[] = [], timeoutMs = 45000): Promise<unknown> {
     const { url, username, password } = this._getSettings();
     const rpcUrl = buildRpcUrl(url);
     if (!rpcUrl) throw new Error("NZBGet not configured");
@@ -173,7 +177,7 @@ export class NzbgetClient {
         id: Date.now(),
       },
       {
-        timeoutMs: 45000,
+        timeoutMs,
         basicAuth: buildAuthFromCredentials(username, password),
         headers: {
           Accept: "application/json",
@@ -246,19 +250,23 @@ export class NzbgetClient {
     const nzbName = `${sanitizeNzbName(options.name)}.nzb`;
     const key = String(options.dupeKey || "");
     const sentAt = Math.floor(Date.now() / 1000);
-    const result = await this.rpc("append", [
-      nzbName,
-      Buffer.from(options.content).toString("base64"),
-      options.category ?? settings.category,
-      0,
-      options.addToTop === true,
-      false,
-      key,
-      normalizeInteger(options.dupeScore ?? 0, 0),
-      String(options.dupeMode || "SCORE"),
-      options.autoCategory === true,
-      Array.isArray(options.ppParameters) ? options.ppParameters : [],
-    ]).catch(async (error: unknown) => {
+    const result = await this.rpc(
+      "append",
+      [
+        nzbName,
+        Buffer.from(options.content).toString("base64"),
+        options.category ?? settings.category,
+        0,
+        options.addToTop === true,
+        false,
+        key,
+        normalizeInteger(options.dupeScore ?? 0, 0),
+        String(options.dupeMode || "SCORE"),
+        options.autoCategory === true,
+        Array.isArray(options.ppParameters) ? options.ppParameters : [],
+      ],
+      APPEND_TIMEOUT_MS,
+    ).catch(async (error: unknown) => {
       // A busy NZBGet can queue the NZB and still miss the reply, so a retry
       // would download it twice. The release's key finds what it queued.
       const sent = key ? await this.findAppended(key, sentAt).catch(() => null) : null;
