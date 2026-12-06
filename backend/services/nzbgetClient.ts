@@ -39,6 +39,7 @@ type NzbgetConfigEntry = v.InferOutput<typeof nzbgetConfigEntrySchema>;
 const nzbgetQueueItemSchema = v.looseObject({
   NZBID: lenient(v.number()),
   NZBName: lenientText,
+  DupeKey: lenientText,
   FileSizeMB: lenient(v.number()),
   RemainingSizeMB: lenient(v.number()),
 });
@@ -51,6 +52,8 @@ const nzbgetHistoryItemSchema = v.looseObject({
   FinalDir: lenient(v.nullish(v.string())),
   Status: lenient(v.nullish(v.string())),
   Category: lenient(v.nullish(v.string())),
+  DupeKey: lenientText,
+  HistoryTime: lenient(v.number()),
 });
 type NzbgetHistoryItem = v.InferOutput<typeof nzbgetHistoryItemSchema>;
 
@@ -241,6 +244,8 @@ export class NzbgetClient {
     const settings = this._getSettings();
     if (!options.content?.length) throw new Error("NZBGet append requires an NZB file");
     const nzbName = `${sanitizeNzbName(options.name)}.nzb`;
+    const key = String(options.dupeKey || "");
+    const sentAt = Math.floor(Date.now() / 1000);
     const result = await this.rpc("append", [
       nzbName,
       Buffer.from(options.content).toString("base64"),
@@ -248,12 +253,18 @@ export class NzbgetClient {
       0,
       options.addToTop === true,
       false,
-      String(options.dupeKey || ""),
+      key,
       normalizeInteger(options.dupeScore ?? 0, 0),
       String(options.dupeMode || "SCORE"),
       options.autoCategory === true,
       Array.isArray(options.ppParameters) ? options.ppParameters : [],
-    ]);
+    ]).catch(async (error: unknown) => {
+      // A busy NZBGet can queue the NZB and still miss the reply, so a retry
+      // would download it twice. The release's key finds what it queued.
+      const sent = key ? await this.findAppended(key, sentAt).catch(() => null) : null;
+      if (sent == null) throw error;
+      return sent;
+    });
     const nzbId = normalizeInteger(result, 0);
     if (nzbId <= 0) {
       throw new Error("NZBGet rejected the NZB");
@@ -262,6 +273,15 @@ export class NzbgetClient {
       nzbId,
       nzbName,
     };
+  }
+
+  // A queued download with this key, or one that reached the history since.
+  async findAppended(dupeKey: string, since: number) {
+    const [queue, history] = await Promise.all([this.listGroups(), this.history(false)]);
+    const item =
+      queue.find((entry) => entry.DupeKey === dupeKey) ??
+      history.find((entry) => entry.DupeKey === dupeKey && Number(entry.HistoryTime) >= since);
+    return normalizeInteger(item?.NZBID, null);
   }
 
   async getQueueItem(nzbId: NzbId) {
