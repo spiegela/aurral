@@ -142,6 +142,12 @@ export interface DownloadProviderWorkRow {
   created_at: number;
 }
 
+export interface FailedReleasesRow {
+  source: string;
+  release_key: string;
+  failed_at: number;
+}
+
 export interface HistoryServersRow {
   user_id: number;
   provider: string;

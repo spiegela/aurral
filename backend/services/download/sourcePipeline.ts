@@ -32,6 +32,7 @@ import {
   deniedAlbumSources,
   finishAlbumGrab,
 } from "../albumGrab.ts";
+import { failedReleases, recordFailedRelease } from "./failedReleases.ts";
 import { selectSoulseekAlbumFolder } from "../albumReleaseSearch.ts";
 import { getQualityProfile } from "../qualityProfile.ts";
 import { isAudioFile } from "../downloadJobs/usenetReleaseSearch.ts";
@@ -265,7 +266,10 @@ async function handleAlbumSearch(
   if (!job || job.status === "failed" || job.status === "done") return null;
   startSearch(job, source);
   const release = await attemptRelease(payload, job);
-  const denied = deniedAlbumSources([job, ...albumGrabJobs(payload)], source.id);
+  const denied = new Set([
+    ...deniedAlbumSources([job, ...albumGrabJobs(payload)], source.id),
+    ...failedReleases(source.id),
+  ]);
   let results: AlbumResult[];
   try {
     results = await albums.search(albumOf(release, job), {
@@ -436,6 +440,12 @@ async function keepFiles(payload: SourcePayload, source: DownloadSource, job: Do
 }
 
 function denyFailedRelease(payload: SourcePayload, source: DownloadSource, job: DownloadJob) {
+  const id = getPayloadCandidate(payload)?.raw.id;
+  // NZBGet failed the release as a whole, so no other job should grab it
+  // either. Other sources also fail on our own faults (a full disk), which
+  // must not block a release for everyone.
+  if (source.id === "usenet" && typeof id === "string")
+    recordFailedRelease(source.id, `album:${id}`);
   if (payload.albumGrab === true) return blockAlbumGrabSource(payload, albumGrabJobs(payload));
   downloadTracker.recordDeniedSource(
     job.id,
