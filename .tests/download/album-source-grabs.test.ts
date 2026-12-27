@@ -3420,3 +3420,85 @@ test("an automatic Usenet album grab of a release that lacks one requested track
     ]);
   }
 });
+
+test("a Usenet release that failed for one album is never grabbed for another job of it", async (t) => {
+  const titles = ["First", "Second"];
+  const empty = join(state.baseDir, "failed-release-empty");
+  const whole = join(state.baseDir, "failed-release-whole");
+  await mkdir(empty, { recursive: true });
+  await writeTracks(whole, titles);
+  const releaseMbid = await serveRelease(t, "failed-release", titles);
+  const client = getDownloadClient("nzbget");
+  vi.spyOn(client, "isConfigured").mockImplementation(() => true);
+  vi.spyOn(prowlarrClient, "downloadNzb").mockImplementation(async (url) =>
+    Buffer.from(String(url)),
+  );
+  vi.spyOn(client, "appendNzb").mockImplementation(async ({ content }) => ({
+    nzbId: content!.toString().endsWith("/empty") ? 1 : 2,
+    nzbName: "Album",
+  }));
+  // NZBGet reports success, but the release unpacks to no audio.
+  vi.spyOn(client, "getHistoryItem").mockImplementation(async (nzbId) => ({
+    Status: "SUCCESS",
+    FinalDir: Number(nzbId) === 1 ? empty : whole,
+  }));
+  vi.spyOn(client, "deleteQueueItem").mockImplementation(async () => true);
+  vi.spyOn(client, "deleteHistoryItem").mockImplementation(async () => true);
+  const release = (name: string) => ({
+    guid: `guid-${name}`,
+    title: `The Band - Album ${name} FLAC`,
+    downloadUrl: `https://nzb.test/${name}`,
+  });
+
+  const [first] = addAlbumJobs("failed-release", titles, ["First"], { requestGroupId: "one" });
+  assert.ok(first !== undefined);
+  const base = {
+    source: "usenet" as const,
+    playlistId: "library",
+    playlistGeneration: 0,
+    destination: "The Band/failed-release",
+    albumGrab: true,
+    releaseMbid,
+  };
+  await runToEnd({
+    ...base,
+    phase: "download",
+    jobId: first,
+    downloadAttemptId: getActiveDownloadAttemptId(first),
+    albumGroupJobIds: [first],
+    candidates: ["empty", "whole"].map((name) =>
+      usenetCandidate({ ...release(name), album: "Album" }),
+    ),
+    candidateIndex: 0,
+  });
+  assert.equal(trackedJob(downloadTracker, first).status, "done");
+
+  // A later job of the album, in another attempt, searches and finds both NZBs.
+  const [second] = addAlbumJobs("failed-release", titles, ["Second"], { requestGroupId: "two" });
+  assert.ok(second !== undefined);
+  vi.spyOn(prowlarrClient, "getEnabledUsenetIndexers").mockImplementation(async () => [
+    usenetIndexer(1, "Indexer"),
+  ]);
+  vi.spyOn(prowlarrClient, "search").mockImplementation(async () =>
+    ["empty", "whole"].map((name) =>
+      usenetRelease({
+        ...release(name),
+        indexerId: 1,
+        size: 100 * 1024 * 1024,
+        categories: [3040],
+      }),
+    ),
+  );
+  const searched = await runUsenet({
+    ...base,
+    phase: "search",
+    jobId: second,
+    downloadAttemptId: getActiveDownloadAttemptId(second),
+    albumGroupJobIds: [second],
+  });
+  assert.ok(isStepFrom(searched, "usenet"));
+  assert.deepEqual(
+    searched.candidates?.map((candidate) => candidate.raw.id),
+    ["guid-whole"],
+  );
+});

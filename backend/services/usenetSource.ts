@@ -297,8 +297,7 @@ function nzbSource(id: NzbSourceId) {
             reason: failure(error),
           }),
         );
-      if (files === 0)
-        throw new DownloadSourceError(`${label} download completed without audio files`);
+      if (files === 0) throw new Failed(`${label} download completed without audio files`);
       return { done: true };
     },
     // A download is in flight while its client's queue lists it. One that
